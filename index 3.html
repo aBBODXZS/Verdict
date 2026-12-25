@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>The Verdict Club</title>
+<meta name="claude:search" content="The Verdict Club is a small social voting game. People post an everyday situation and ask if they were wrong, others vote, and after 10 votes the case gets a stamp. Calm sage and blue colors.">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;900&family=Lora:wght@400;700&display=swap');
+:root{--bg:#1d1e20;--card:#2b2320;--ink:#e8dfc6;--mute:#b3a78f;--a:#e8c164;--b:#a33c32;color-scheme:dark;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Lora,serif}
+main{max-width:520px;margin:auto;padding:24px 16px}
+h1,h2{font-family:'Playfair Display',serif;margin:0}h2{font-size:1.2rem;margin:28px 0 8px}
+.c{background:var(--card);border-radius:6px;border-top:4px solid #7a5230;padding:16px;margin:12px 0;overflow-wrap:anywhere}
+textarea{width:100%;box-sizing:border-box;min-height:90px;font:inherit;color:inherit;background:var(--card);border:2px solid var(--a);border-radius:4px;padding:12px}
+button{font:700 1rem Lora,serif;border:0;border-radius:4px;padding:10px 18px;background:var(--a);color:var(--bg);cursor:pointer}
+button.w{background:var(--b);color:var(--ink)}header{display:flex;justify-content:space-between;color:#8fcf9b;margin-bottom:20px}header button{background:none;color:var(--mute);padding:0}h1{font-size:2.4rem;text-align:center;text-shadow:4px 4px 0 var(--b)}h1+p{text-align:center}button:disabled{opacity:.45}.r{display:flex;gap:8px}.r button{flex:1}
+small{color:var(--mute)}
+.s{display:inline-block;margin-top:8px;border:3px double;border-radius:10px;padding:4px 14px;font:700 1.1rem 'Playfair Display',serif;transform:rotate(-5deg);color:var(--a)}
+</style></head><body><main>
+<header><span>■ <span id="on">1</span> online</span><button id="snd">Sound on</button></header>
+<h1>The Verdict Club</h1>
+<p>Tell us what happened. Are you guilty? Let the jury decide.</p>
+<textarea id="t" maxlength="280" aria-label="Your story" placeholder="I did not reply to my friend for 2 days because I was tired..."></textarea>
+<p><button id="go" disabled>Post my case</button><br><small id="msg" role="status">Loading…</small></p>
+<h2>Cases</h2><div id="list"></div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+// Paste your two Supabase values here
+const URL_='https://lcgreezyddffpwycpdtm.supabase.co', KEY='sb_publishable_A-PRdFo7t1XMjmaEkcH5ew_6H2ax8Ol';
+const $=i=>document.getElementById(i);
+const el=(tag,text,cls)=>{const e=document.createElement(tag);e.textContent=text||'';if(cls)e.className=cls;return e};
+let db,me,cases=[],votes={},ready=false;
+let ac,sound=true;
+function tone(f,d,v,type='triangle',when=0){
+  if(!sound)return;
+  ac||=new (window.AudioContext||window.webkitAudioContext)();ac.resume();
+  const t=ac.currentTime+when,o=ac.createOscillator(),g=ac.createGain();
+  o.type=type;o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(f/3,t+d);
+  g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+d);
+  o.connect(g).connect(ac.destination);o.start(t);o.stop(t+d);
+}
+function ruling(words){
+  if(!sound)return;
+  [0,.3].forEach(w=>{tone(220,.18,.9,'triangle',w);tone(900,.04,.3,'square',w)});
+  if(window.speechSynthesis){const u=new SpeechSynthesisUtterance(words);u.lang='en-US';u.pitch=.6;u.rate=.85;speechSynthesis.cancel();speechSynthesis.speak(u)}
+}
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(b&&!b.dataset.v)tone(500,.05,.2)});
+const fail=()=>$('msg').textContent='That did not save. Please try again.';
+function draw(){
+  if(!ready)return;
+  const mine=votes[me]||{};
+  const others=cases.filter(c=>c.by!==me);
+  const judged=others.filter(c=>c.id in mine).length;
+  const need=Math.max(0,Math.min(3,others.length)-judged);
+  $('go').disabled=need>0;
+  $('msg').textContent=need?`Judge ${need} more case(s) to post yours.`:'You can post. 10 votes give your case a stamp.';
+  const L=$('list');L.textContent='';
+  if(!cases.length)L.append(el('div','No cases yet. Be the first!','c'));
+  for(const c of cases){
+    const all=Object.values(votes).filter(v=>c.id in v);
+    const ok=all.filter(v=>v[c.id]).length,n=all.length;
+    const d=el('div','','c');d.append(el('p',c.text));
+    if(c.by===me||c.id in mine){
+      d.append(el('small',`${ok} say “not guilty”, ${n-ok} say “guilty”`));
+    }else{
+      const r=el('div','','r');
+      [['Not guilty',true,''],['Guilty',false,'w']].forEach(([label,val,cls])=>{
+        const b=el('button',label,cls);
+        b.dataset.v=1;
+        b.onclick=async()=>{
+          const yes=ok+(val?1:0),total=n+1;
+          ruling(total===10?'Final verdict. '+(yes>5?'Not guilty':yes<5?'Guilty':'Split jury'):label);
+          r.querySelectorAll('button').forEach(x=>x.disabled=true);
+          try{const {error}=await db.from('votes').insert({case_id:c.id,voter:me,ok:val});if(error)throw error;await load()}catch(e){draw();fail()}
+        };r.append(b)});
+      d.append(r);
+    }
+    if(n>=10){d.append(el('br'),el('span',ok*2>n?'Not guilty':ok*2<n?'Guilty':'Split jury','s'))}
+    else d.append(el('br'),el('small',`${n}/10 votes to get a stamp`));
+    L.append(d);
+  }
+}
+async function load(){
+  const [c,v]=await Promise.all([
+    db.from('cases').select('*').order('at',{ascending:false}).limit(50),
+    db.from('votes').select('*').limit(1000)]);
+  if(c.error||v.error){$('msg').textContent='Could not load. Refresh the page.';return}
+  cases=c.data;votes={};
+  v.data.forEach(x=>(votes[x.voter]||={})[x.case_id]=x.ok);
+  ready=true;draw();
+}
+(()=>{
+  try{db=supabase.createClient(URL_,KEY)}catch(e){$('msg').textContent='Add your Supabase values in the file first.';return}
+  try{me=localStorage.getItem('me')}catch(e){}
+  if(!me){me=Date.now().toString(36)+Math.random().toString(36).slice(2);try{localStorage.setItem('me',me)}catch(e){}}
+  $('go').onclick=async()=>{
+    const text=$('t').value.trim();if(!text)return;
+    $('go').disabled=true;
+    const {error}=await db.from('cases').insert({text,by:me});
+    if(error){$('go').disabled=false;fail();return}
+    $('t').value='';await load();
+  };
+  $('snd').onclick=()=>{sound=!sound;$('snd').textContent=sound?'Sound on':'Sound off'};
+  const room=db.channel('online',{config:{presence:{key:me}}});
+  room.on('presence',{event:'sync'},()=>$('on').textContent=Object.keys(room.presenceState()).length)
+    .subscribe(s=>{if(s==='SUBSCRIBED')room.track({})});
+  load();
+})();
+</script></body></html>
